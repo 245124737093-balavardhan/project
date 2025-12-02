@@ -1,0 +1,595 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>Geo Safety Alert — Advanced</title>
+
+  <!-- Chart.js CDN -->
+  <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+
+  <!-- Google Maps: add your API key below -->
+  <script src="https://maps.googleapis.com/maps/api/js?key=AIzaSyBhjTNqg-wBfi5Dq6vk5uWWlocs3k_aGpc&libraries=places,geometry&callback=initMap" async defer></script>
+
+  <style>
+    :root {
+      --accent: #d9534f;
+      --muted: #6b7280;
+      --card: #fff;
+      --bg: #f7f9fc;
+      --shadow: 0 6px 18px rgba(0,0,0,0.06);
+      --max: 1150px;
+    }
+    *{box-sizing:border-box}
+    body{font-family:Inter,system-ui,Arial;margin:0;background:var(--bg);color:#111}
+    .wrap{max-width:var(--max);margin:18px auto;padding:16px}
+    header{background:var(--accent);color:#fff;padding:16px;border-radius:10px;box-shadow:var(--shadow);text-align:center}
+    header h1{margin:0;font-size:1.3rem}
+    header p{margin:6px 0 0;opacity:0.95}
+    .grid{display:grid;grid-template-columns:1fr 420px;gap:14px;margin-top:14px}
+    @media(max-width:980px){.grid{grid-template-columns:1fr}}
+    .card{background:var(--card);padding:12px;border-radius:10px;box-shadow:var(--shadow)}
+    .small{font-size:0.9rem;color:var(--muted)}
+    #map{height:520px;border-radius:8px;border:1px solid #e6e6e6}
+    .controls{display:flex;gap:8px;flex-wrap:wrap;margin-top:8px}
+    button{background:var(--accent);color:#fff;border:none;padding:8px 10px;border-radius:8px;cursor:pointer;font-weight:700}
+    button.secondary{background:#fff;border:1px solid #e6e6e6;color:#111}
+    input,select,textarea{width:100%;padding:8px;border:1px solid #e6e6e6;border-radius:8px;margin-top:6px}
+    .list{display:flex;flex-direction:column;gap:8px;margin-top:8px}
+    .item{background:#fbfbfb;padding:8px;border-radius:8px;border:1px solid #f0f0f0}
+    .badge{display:inline-block;padding:4px 8px;border-radius:20px;font-weight:700;color:#fff}
+    .badge.low{background:green} .badge.mod{background:orange} .badge.high{background:red}
+    footer{margin-top:16px;text-align:center;color:var(--muted);font-size:0.9rem}
+    .row{display:flex;gap:8px;align-items:center}
+    .col{display:flex;flex-direction:column}
+    .dashboard-charts{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+    @media(max-width:700px){.dashboard-charts{grid-template-columns:1fr}}
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <header>
+      <h1>Geo Safety Alert — Advanced</h1>
+      <p class="small">Integrated alerts, map layers, nearest services, SOS, route safety and dashboard</p>
+    </header>
+
+    <div class="grid">
+
+      <!-- LEFT: Alerts, dashboard, tools -->
+      <div>
+
+        <!-- Alerts card -->
+        <section id="alertsCard" class="card" aria-labelledby="alertsHeading">
+          <h2 id="alertsHeading">🔔 Live Alerts</h2>
+          <div id="ndmaAlerts" class="small">Loading NDMA alerts…</div>
+          <div style="height:8px"></div>
+          <div id="usgsAlerts" class="small">Loading earthquake feed…</div>
+
+          <div class="controls" style="margin-top:10px">
+            <button id="refreshAll">Refresh All</button>
+            <button id="toggleAudio" class="secondary">Toggle Audio Alerts</button>
+            <button id="autoRefreshToggle" class="secondary">Auto-refresh: OFF</button>
+            <span style="flex:1"></span>
+            <span class="small">Data: NDMA • USGS • Open-Meteo</span>
+          </div>
+        </section>
+
+        <!-- Dashboard -->
+        <section class="card" style="margin-top:12px">
+          <h2>📊 Dashboard</h2>
+          <div class="dashboard-charts">
+            <canvas id="chartAlerts"></canvas>
+            <canvas id="chartTypes"></canvas>
+          </div>
+          <div class="small" style="margin-top:8px">Counts update when alerts load</div>
+        </section>
+
+        <!-- Route safety checker -->
+        <section class="card" style="margin-top:12px">
+          <h2>🛣️ Route Safety Checker</h2>
+          <div class="small">Enter source and destination; the map will display route and whether it intersects hazard zones.</div>
+          <label class="small">Source</label><input id="routeSrc" placeholder="e.g., Hyderabad" />
+          <label class="small">Destination</label><input id="routeDst" placeholder="e.g., Vijayawada" />
+          <div class="controls">
+            <button id="checkRoute">Check Route</button>
+            <button id="clearRoute" class="secondary">Clear</button>
+          </div>
+          <div id="routeInfo" class="small" style="margin-top:8px"></div>
+        </section>
+
+      </div>
+
+      <!-- RIGHT: Map, nearest services, report -->
+      <aside>
+
+        <!-- map -->
+        <section class="card">
+          <h2>🗺️ Map — shelters, quakes & hazards</h2>
+          <div id="map"></div>
+          <div class="controls" style="margin-top:8px">
+            <button id="btnNearestHospital" class="secondary">Nearest Hospitals</button>
+            <button id="btnNearestPolice" class="secondary">Nearest Police</button>
+            <button id="btnNearestFire" class="secondary">Nearest Fire Stations</button>
+            <button id="btnClearMarkers" class="secondary">Clear Markers</button>
+          </div>
+          <div style="margin-top:8px" class="small">Toggle layers: <label><input id="satToggle" type="checkbox" /> Satellite</label> <label style="margin-left:10px"><input id="terrainToggle" type="checkbox" /> Terrain</label></div>
+        </section>
+
+        <!-- SOS & Reports -->
+        <section class="card" style="margin-top:12px">
+          <h2>🚨 SOS & Reports</h2>
+
+          <div class="small">One-click SOS will open WhatsApp/SMS with your location and a prefilled message. Add a contact number to quickly message.</div>
+          <label class="small">Emergency Contact (international format, e.g., +91xxxxxxxxxx)</label>
+          <input id="emContact" placeholder="+91xxxxxxxxxx" />
+          <div class="controls" style="margin-top:8px">
+            <button id="sosWhats">SOS → WhatsApp</button>
+            <button id="sosSMS" class="secondary">SOS → SMS</button>
+            <button id="sosCall" class="secondary">Call Contact</button>
+          </div>
+
+          <hr style="margin:10px 0">
+
+          <h3 class="small">Incident Report (local demo)</h3>
+          <label class="small">Your name</label><input id="rname" />
+          <label class="small">Location</label><input id="rlocation" />
+          <label class="small">Details</label><textarea id="rdetails" rows="3"></textarea>
+          <div class="controls" style="margin-top:8px">
+            <button id="saveReport">Save Report (Local)</button>
+            <button id="viewReports" class="secondary">View Reports</button>
+          </div>
+        </section>
+
+      </aside>
+    </div>
+
+    <footer>
+      <div class="small">Replace <code>AIzaSyBhjTNqg-wBfi5Dq6vk5uWWlocs3k_aGpc</code> in the &lt;script&gt; tag with your own key. Open-Meteo used for weather; USGS for quakes; NDMA feed from GitHub.</div>
+    </footer>
+  </div>
+
+  <!-- ---------------- JavaScript ---------------- -->
+  <script>
+  /**************************************************************************
+   * CONFIG
+   **************************************************************************/
+  const CONFIG = {
+    DEFAULT_CENTER: { lat: 20.5937, lng: 78.9629 }, // India center
+    MAX_QUAKES: 12,
+    OPEN_METEO_ENDPOINT: 'https://api.open-meteo.com/v1/forecast', // no key required
+    NDMA_FEED: 'https://raw.githubusercontent.com/ndma-labs/alert-data/main/data.json',
+    USGS_QUAKE_FEED: 'https://earthquake.usgs.gov/earthquakes/feed/v1.0/summary/all_day.geojson'
+  };
+
+  /**************************************************************************
+   * STATE
+   **************************************************************************/
+  let map, placesService, directionsService, directionsRenderer;
+  let markers = [], quakeMarkers = [], hazardPolygons = [];
+  let audioEnabled = true;
+  let autoRefresh = false;
+  let alertStats = { total:0, severe:0, moderate:0, low:0, quakes:0, weather:0 };
+
+  /**************************************************************************
+   * MAP INITIALIZATION
+   **************************************************************************/
+  function initMap() {
+    map = new google.maps.Map(document.getElementById('map'), {
+      center: CONFIG.DEFAULT_CENTER,
+      zoom: 5,
+      streetViewControl:false,
+      mapTypeControl:false
+    });
+
+    placesService = new google.maps.places.PlacesService(map);
+    directionsService = new google.maps.DirectionsService();
+    directionsRenderer = new google.maps.DirectionsRenderer({map: map, suppressMarkers:true});
+
+    // add sample hazard polygons (geo-fencing) - demo only
+    addSampleHazardZones();
+
+    // add static shelter markers (example)
+    const shelters = [
+      { name: 'Relief Camp - Secunderabad', lat:17.4399, lng:78.4983 },
+      { name: 'Osmania General Hospital', lat:17.3724, lng:78.4803 },
+      { name: 'Nampally Shelter', lat:17.3910, lng:78.4746 }
+    ];
+    shelters.forEach(s => addMarker({position:{lat:s.lat,lng:s.lng}, title:s.name, icon:'https://maps.google.com/mapfiles/ms/icons/blue-dot.png'}));
+
+    // Try to show user's location
+    if (navigator.geolocation) {
+      navigator.geolocation.getCurrentPosition(pos => {
+        addMarker({position:{lat:pos.coords.latitude,lng:pos.coords.longitude}, title:'You', icon:'https://maps.google.com/mapfiles/ms/icons/green-dot.png'});
+        map.setCenter({lat:pos.coords.latitude,lng:pos.coords.longitude});
+        map.setZoom(8);
+      }, ()=>{ /* ignore */ });
+    }
+
+    // load data initially
+    loadAllData();
+  }
+
+  /**************************************************************************
+   * UI hooks
+   **************************************************************************/
+  document.getElementById('refreshAll').addEventListener('click', loadAllData);
+  document.getElementById('toggleAudio').addEventListener('click', ()=>{ audioEnabled=!audioEnabled; alert(audioEnabled? 'Audio ON':'Audio OFF');});
+  document.getElementById('autoRefreshToggle').addEventListener('click', ()=>{
+    autoRefresh = !autoRefresh;
+    document.getElementById('autoRefreshToggle').innerText = autoRefresh? 'Auto-refresh: ON':'Auto-refresh: OFF';
+    if (autoRefresh) window.autoInterval = setInterval(loadAllData, 180000); else clearInterval(window.autoInterval);
+  });
+
+  // nearest services buttons
+  document.getElementById('btnNearestHospital').addEventListener('click', ()=> findNearby('hospital'));
+  document.getElementById('btnNearestPolice').addEventListener('click', ()=> findNearby('police'));
+  document.getElementById('btnNearestFire').addEventListener('click', ()=> findNearby('fire_station'));
+  document.getElementById('btnClearMarkers').addEventListener('click', clearNonPermanentMarkers);
+
+  document.getElementById('satToggle').addEventListener('change', (e)=> map.setMapTypeId(e.target.checked? 'satellite':'roadmap'));
+  document.getElementById('terrainToggle').addEventListener('change', (e)=> map.setMapTypeId(e.target.checked? 'terrain':(document.getElementById('satToggle').checked? 'satellite':'roadmap')));
+
+  // SOS buttons
+  document.getElementById('sosWhats').addEventListener('click', sosWhatsApp);
+  document.getElementById('sosSMS').addEventListener('click', sosSMS);
+  document.getElementById('sosCall').addEventListener('click', sosCall);
+
+  // Reports
+  document.getElementById('saveReport').addEventListener('click', saveReportLocal);
+  document.getElementById('viewReports').addEventListener('click', viewReportsLocal);
+
+  // Route checker
+  document.getElementById('checkRoute').addEventListener('click', ()=> {
+    const src = document.getElementById('routeSrc').value.trim();
+    const dst = document.getElementById('routeDst').value.trim();
+    if (!src || !dst) { alert('Enter both source and destination'); return; }
+    checkRouteSafety(src,dst);
+  });
+  document.getElementById('clearRoute').addEventListener('click', ()=> { directionsRenderer.set('directions', null); document.getElementById('routeInfo').innerText=''; });
+
+  /**************************************************************************
+   * HIGH-LEVEL: load NDMA, USGS, Weather, update dashboard & map
+   **************************************************************************/
+  async function loadAllData(){
+    // reset stats
+    alertStats = { total:0, severe:0, moderate:0, low:0, quakes:0, weather:0 };
+    await Promise.all([loadNDMAAlerts(), loadUSGSEarthquakes(), loadWeatherAlerts()]);
+    updateDashboard();
+  }
+
+  /**************************************************************************
+   * NDMA feed (All India)
+   **************************************************************************/
+  async function loadNDMAAlerts(){
+    const container = document.getElementById('ndmaAlerts');
+    container.innerHTML = 'Loading NDMA alerts...';
+    try {
+      const res = await fetch(CONFIG.NDMA_FEED);
+      const data = await res.json();
+      if (!data.alerts || data.alerts.length===0) {
+        container.innerHTML = '<div class="small">No active NDMA alerts right now.</div>';
+        return;
+      }
+
+      // display first 8 alerts
+      const top = data.alerts.slice(0, 8);
+      container.innerHTML = '';
+      top.forEach(a=>{
+        const severity = (a.severity || '').toLowerCase();
+        let cls='badge low'; if (severity.includes('severe')) cls='badge.high'||'badge.high'; 
+        // better color logic:
+        let colorClass = 'badge low';
+        if (a.severity === 'Severe') colorClass='badge high';
+        else if (a.severity === 'Moderate') colorClass='badge mod';
+        container.innerHTML += `<div class="item"><div style="display:flex;justify-content:space-between;align-items:center"><div><strong>${escapeHtml(a.title)}</strong></div><div><span class="${colorClass}">${escapeHtml(a.severity||'Info')}</span></div></div><div class="small" style="margin-top:6px">${escapeHtml(a.description||'')}</div><div class="small" style="margin-top:6px;color:var(--muted)"><strong>Regions:</strong> ${escapeHtml((a.regions||[]).join(', '))} • <strong>Date:</strong> ${escapeHtml(a.date||'')}</div></div>`;
+        // stats
+        alertStats.total++;
+        if (a.severity==='Severe') alertStats.severe++;
+        else if (a.severity==='Moderate') alertStats.moderate++;
+        else alertStats.low++;
+        // optionally speak severe
+        if (audioEnabled && a.severity==='Severe') speakAlert(`Severe alert: ${a.title}. ${a.description}`);
+      });
+    } catch(err){
+      console.error('NDMA fetch error',err);
+      container.innerHTML = '<div class="small">Unable to fetch NDMA alerts.</div>';
+    }
+  }
+
+  /**************************************************************************
+   * USGS Earthquakes
+   **************************************************************************/
+  async function loadUSGSEarthquakes(){
+    const container = document.getElementById('usgsAlerts');
+    container.innerHTML = 'Loading earthquake data...';
+    try {
+      const res = await fetch(CONFIG.USGS_QUAKE_FEED);
+      const data = await res.json();
+      const quakes = (data.features || []).slice(0, CONFIG.MAX_QUAKES);
+      container.innerHTML = '';
+      quakeMarkers.forEach(m=>m.setMap(null)); quakeMarkers=[];
+      quakes.forEach(q=>{
+        const mag = (q.properties.mag || 0).toFixed(1);
+        const place = q.properties.place || 'Unknown';
+        const time = new Date(q.properties.time).toLocaleString();
+        container.innerHTML += `<div class="item"><strong>🌐 M${mag}</strong> — ${escapeHtml(place)} <div class="small" style="margin-top:6px">${time}</div></div>`;
+        // add marker
+        const lat = q.geometry.coordinates[1], lng = q.geometry.coordinates[0];
+        const mk = new google.maps.Marker({
+          position:{lat,lng},
+          map,
+          icon:'https://maps.google.com/mapfiles/ms/icons/red-dot.png',
+          title:`M${mag} - ${place}`
+        });
+        const iw = new google.maps.InfoWindow({content:`<div><strong>M${mag}</strong> - ${escapeHtml(place)}<br/><small>${time}</small></div>`});
+        mk.addListener('click',()=>iw.open(map,mk));
+        quakeMarkers.push(mk);
+        // stats
+        alertStats.quakes++;
+        if (mag>=5 && audioEnabled) speakAlert(`Earthquake reported magnitude ${mag} at ${place}`);
+      });
+    } catch(err){
+      console.error('USGS err',err);
+      container.innerHTML = '<div class="small">Unable to load earthquake data.</div>';
+    }
+  }
+
+  /**************************************************************************
+   * Weather Alerts via Open-Meteo (no API key)
+   * We'll fetch current weather for center and check wind/rain thresholds as "hazard"
+   **************************************************************************/
+  async function loadWeatherAlerts(){
+    const lat = CONFIG.DEFAULT_CENTER.lat, lon = CONFIG.DEFAULT_CENTER.lng;
+    const container = document.getElementById('usgsAlerts'); // append to same area for brevity
+    try {
+      const url = `${CONFIG.OPEN_METEO_ENDPOINT}?latitude=${lat}&longitude=${lon}&current_weather=true`;
+      const resp = await fetch(url);
+      const json = await resp.json();
+      if (json && json.current_weather){
+        const w = json.current_weather;
+        // current_weather: temperature, windspeed, winddirection, weathercode, time
+        const weatherMsg = `Weather at center: temp ${w.temperature}°C, wind ${w.windspeed} m/s (code ${w.weathercode})`;
+        // treat high wind as hazard > 20 m/s (~72 km/h)
+        let hazard = false;
+        if (w.windspeed >= 20) hazard = true;
+        if (hazard){
+          alertStats.weather++;
+          if (audioEnabled) speakAlert(`Weather hazard detected: high wind ${w.windspeed} meters per second`);
+        }
+        // append summary
+        const el = document.createElement('div'); el.className='item'; el.innerHTML = `<strong>Weather</strong> — ${escapeHtml(weatherMsg)}`; document.getElementById('usgsAlerts').appendChild(el);
+      }
+    } catch(err){
+      console.warn('open-meteo err',err);
+    }
+  }
+
+  /**************************************************************************
+   * Places: find nearby services (hospital, police, fire)
+   **************************************************************************/
+  function findNearby(type){
+    clearNonPermanentMarkers();
+    // use map center or user location
+    const center = map.getCenter();
+    const request = { location: center, radius: 20000, type: type }; // 20km radius
+    placesService.nearbySearch(request, (results, status) => {
+      if (status !== google.maps.places.PlacesServiceStatus.OK || !results) {
+        alert('No nearby results found or Places API unavailable.');
+        return;
+      }
+      // show top 6
+      results.slice(0,6).forEach(p=>{
+        addMarker({position:p.geometry.location, title:p.name + ' — ' + (p.vicinity||''), icon:'https://maps.google.com/mapfiles/ms/icons/orange-dot.png', temp:true});
+      });
+      map.setCenter(results[0].geometry.location);
+      map.setZoom(12);
+    });
+  }
+
+  /**************************************************************************
+   * MARKERS
+   **************************************************************************/
+  function addMarker({position,title,icon,temp=false}) {
+    const mk = new google.maps.Marker({position, map, title, icon});
+    if (title){
+      const iw = new google.maps.InfoWindow({content:`<strong>${escapeHtml(title)}</strong>`});
+      mk.addListener('click', ()=> iw.open(map, mk));
+    }
+    markers.push({marker:mk,temp});
+  }
+  function clearNonPermanentMarkers(){
+    // remove markers flagged temp (from places search)
+    for (let i = markers.length-1; i>=0; i--){
+      const obj = markers[i];
+      if (obj.temp){
+        obj.marker.setMap(null);
+        markers.splice(i,1);
+      }
+    }
+    // remove quake markers separately handled elsewhere if needed
+  }
+
+  /**************************************************************************
+   * Geo-fencing: sample polygons (demo). Real data should use official shapefiles.
+   **************************************************************************/
+  function addSampleHazardZones(){
+    // Example polygon (small rectangle near Hyderabad) - demo only
+    const polyCoords = [
+      {lat:17.45,lng:78.45},
+      {lat:17.45,lng:78.55},
+      {lat:17.32,lng:78.55},
+      {lat:17.32,lng:78.45}
+    ];
+    const poly = new google.maps.Polygon({
+      paths: polyCoords,
+      strokeColor:'#ff6600',
+      strokeOpacity:0.8,
+      strokeWeight:2,
+      fillColor:'#ffcc99',
+      fillOpacity:0.35,
+      map
+    });
+    hazardPolygons.push({poly, meta:{type:'Flood-prone', name:'Hyderabad Flood Zone (sample)'}});
+    // Another polygon example
+    const p2coords = [
+      {lat:19.0,lng:78.0},
+      {lat:19.3,lng:78.3},
+      {lat:18.8,lng:78.4}
+    ];
+    const p2 = new google.maps.Polygon({paths:p2coords, strokeColor:'#cc0000', strokeOpacity:0.8, strokeWeight:2, fillColor:'#ff9999', fillOpacity:0.25, map});
+    hazardPolygons.push({poly:p2, meta:{type:'Landslide-prone', name:'Sample Zone 2'}});
+  }
+
+  /**************************************************************************
+   * Route safety: compute route and check intersections with hazard polygons
+   **************************************************************************/
+  function checkRouteSafety(src, dst){
+    const req = { origin: src, destination: dst, travelMode: 'DRIVING' };
+    directionsService.route(req, (result, status) => {
+      if (status !== 'OK') {
+        document.getElementById('routeInfo').innerText = 'Route not found: ' + status;
+        return;
+      }
+      directionsRenderer.setDirections(result);
+      // examine route polyline (overview_path)
+      const route = result.routes[0].overview_path;
+      // convert to LatLng objects
+      const googlePath = new google.maps.MVCArray();
+      const pathCoords = route.map(p => new google.maps.LatLng(p.lat(), p.lng()));
+      // check intersections
+      let intersected = [];
+      hazardPolygons.forEach(h => {
+        const polygon = h.poly;
+        // check any point of route inside polygon
+        for (let i=0;i<route.length;i++){
+          if (google.maps.geometry.poly.containsLocation(route[i], polygon)){
+            intersected.push(h.meta);
+            break;
+          }
+        }
+      });
+      if (intersected.length>0){
+        document.getElementById('routeInfo').innerText = 'Unsafe: Route intersects hazard zones: ' + intersected.map(x=>x.name).join(', ');
+        if (audioEnabled) speakAlert('Warning: route intersects hazard zones. Consider alternative route.');
+      } else {
+        document.getElementById('routeInfo').innerText = 'Route seems clear of known hazard zones.';
+      }
+    });
+  }
+
+  /**************************************************************************
+   * SOS functionality: WhatsApp, SMS, Call
+   **************************************************************************/
+  function getCurrentLocationPromise(){
+    return new Promise((resolve,reject)=>{
+      if (!navigator.geolocation) return reject('No geolocation');
+      navigator.geolocation.getCurrentPosition(pos=>{
+        resolve({lat:pos.coords.latitude,lng:pos.coords.longitude});
+      }, (err)=>{
+        reject(err);
+      }, {enableHighAccuracy:true, timeout:10000});
+    });
+  }
+  async function sosWhatsApp(){
+    const contact = document.getElementById('emContact').value.trim();
+    try {
+      const loc = await getCurrentLocationPromise();
+      const msg = encodeURIComponent(`SOS! I need help. My location: https://www.google.com/maps/search/?api=1&query=${loc.lat},${loc.lng}`);
+      // WhatsApp web URL:
+      const waUrl = contact? `https://wa.me/${contact.replace(/\D/g,'')}/?text=${msg}` : `https://wa.me/?text=${msg}`;
+      window.open(waUrl, '_blank');
+    } catch(err){
+      alert('Could not get location. Try allowing location access.');
+    }
+  }
+  async function sosSMS(){
+    const contact = document.getElementById('emContact').value.trim();
+    try {
+      const loc = await getCurrentLocationPromise();
+      const msg = `SOS! I need help. My location: https://www.google.com/maps/search/?api=1&query=${loc.lat},${loc.lng}`;
+      const smsUrl = contact? `sms:${contact}?&body=${encodeURIComponent(msg)}` : `sms:?&body=${encodeURIComponent(msg)}`;
+      window.open(smsUrl,'_self');
+    } catch(err){
+      alert('Could not get location.');
+    }
+  }
+  function sosCall(){
+    const contact = document.getElementById('emContact').value.trim();
+    if (!contact) { alert('Enter a contact number'); return; }
+    window.open(`tel:${contact}`, '_self');
+  }
+
+  /**************************************************************************
+   * Reports (localStorage demo)
+   **************************************************************************/
+  function saveReportLocal(){
+    const r = {
+      name: document.getElementById('rname').value.trim(),
+      location: document.getElementById('rlocation').value.trim(),
+      details: document.getElementById('rdetails').value.trim(),
+      time: new Date().toISOString()
+    };
+    const arr = JSON.parse(localStorage.getItem('geo_reports')||'[]');
+    arr.unshift(r);
+    localStorage.setItem('geo_reports', JSON.stringify(arr));
+    alert('Report saved locally. For production, send to backend.');
+    document.getElementById('rname').value=''; document.getElementById('rlocation').value=''; document.getElementById('rdetails').value='';
+  }
+  function viewReportsLocal(){
+    const arr = JSON.parse(localStorage.getItem('geo_reports')||'[]');
+    if (!arr.length) return alert('No saved reports.');
+    const lines = arr.map((r,i)=>`${i+1}. ${r.name} — ${r.location} — ${new Date(r.time).toLocaleString()}\n${r.details}`).join('\n\n----\n\n');
+    // simple window
+    const w = window.open('', '_blank', 'width=600,height=600');
+    w.document.write(`<pre>${escapeHtml(lines)}</pre>`);
+  }
+
+  /**************************************************************************
+   * Dashboard (Chart.js)
+   **************************************************************************/
+  const ctxAlerts = document.getElementById('chartAlerts').getContext('2d');
+  const ctxTypes = document.getElementById('chartTypes').getContext('2d');
+  let chartAlerts = new Chart(ctxAlerts, {type:'doughnut', data:{labels:['Severe','Moderate','Low'], datasets:[{data:[0,0,0], backgroundColor:['#ff4d4f','#ff9800','#4caf50']}]}, options:{plugins:{legend:{position:'bottom'}}}});
+  let chartTypes = new Chart(ctxTypes, {type:'bar', data:{labels:['NDMA Alerts','Quakes','Weather Hazards'], datasets:[{label:'Count', data:[0,0,0], backgroundColor:['#4e73df','#e74a3b','#36b9cc']}]}, options:{plugins:{legend:{display:false}}}});
+
+  function updateDashboard(){
+    chartAlerts.data.datasets[0].data = [alertStats.severe, alertStats.moderate, alertStats.low];
+    chartAlerts.update();
+    chartTypes.data.datasets[0].data = [alertStats.total, alertStats.quakes, alertStats.weather];
+    chartTypes.update();
+  }
+
+  /**************************************************************************
+   * UTIL: simple TTS for alerts
+   **************************************************************************/
+  function speakAlert(text){
+    if (!audioEnabled) return;
+    try {
+      const u = new SpeechSynthesisUtterance(text);
+      u.rate = 0.95;
+      window.speechSynthesis.cancel();
+      window.speechSynthesis.speak(u);
+    } catch(e){ console.warn('TTS err',e); }
+  }
+
+  /**************************************************************************
+   * UTIL: escape html
+   **************************************************************************/
+  function escapeHtml(s){
+    if (!s) return '';
+    return String(s).replace(/[&<>"'`]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;', '`':'&#96;'}[c]));
+  }
+
+  /**************************************************************************
+   * Startup: initMap is callback set in script tag; keep a safety fallback
+   **************************************************************************/
+  // Safety: if google not loaded after some time, show message
+  setTimeout(()=> {
+    if (!window.google) {
+      alert('Google Maps failed to load. Make sure you replaced YOUR_GOOGLE_MAPS_API_KEY with a valid key and have enabled Maps & Places APIs.');
+    }
+  }, 8000);
+
+  </script>
+</body>
+</html>
